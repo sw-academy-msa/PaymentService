@@ -133,7 +133,8 @@ public class AdvertisingServiceImpl implements AdvertisingService {
     private String returnUrl(URI uri, String route) {
         if (uri == null
                 || !"https".equals(uri.getScheme())
-                || !"stockdrop-app.vercel.app".equals(uri.getHost())
+                || !("stockdrop-app.vercel.app".equals(uri.getHost())
+                        || "stockdrop.cloud".equals(uri.getHost()))
                 || uri.getUserInfo() != null
                 || uri.getPort() != -1
                 || uri.getQuery() != null
