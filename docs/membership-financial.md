@@ -65,3 +65,12 @@ from payment.outbox_events where failed_at is not null;
 ```
 
 운영 변경은 별도 승인 대상입니다. 새 datasource나 라이브러리는 없으며 기존 DB 풀을 사용합니다. 마이그레이션은 추가만 하고 down migration과 금융 기록 삭제는 하지 않습니다. 되돌릴 때 가입과 신규 할인부터 차단하고 금융 UNKNOWN 및 키 삭제 작업은 호환 코드로 drain합니다.
+
+
+## 멤버십 카드 인증 재시도
+
+카드창 오류, 취소, 뒤로 가기로 completion을 보내지 않은 OPEN은 새 멱등 키의 auth-sessions 요청에서 CANCELED로 교체합니다. 같은 구독과 세대를 유지하며, PENDING의 새 동의는 현재 요금과 약관 및 동의 시각으로 갱신합니다. GRACE는 기존 가격과 동의 및 청구 재시도 조건을 유지합니다. 동일 멱등 키의 미만료 OPEN 재호출은 기존 응답을 반환하고 교체된 키는 409입니다.
+
+구독을 먼저 잠그고 세션을 잠급니다. completionHash, authKeyCipher, 발급 시도, 살아 있는 임대가 있거나 READY, MANUAL_REVIEW이면 교체하지 않습니다. PENDING의 ISSUED 및 청구 cycle, 미해결 청구, 미완료 자격 증명 삭제, autoRenew=false, 탈퇴 fence도 기존처럼 409입니다. CANCELED 세션의 completion은 MEMBERSHIP_SESSION_INVALID이며 새 카드 발급을 시작하지 않습니다. 동시 create/create는 마지막 OPEN만 완료할 수 있고 create/complete는 하나만 성공합니다.
+
+GET /me는 PENDING이고 같은 세대에 미제출 OPEN이 있으며 READY, ISSUED, MANUAL_REVIEW와 cycle이 없으면 기존 billingRegistrationRequired를 true로 반환합니다. completion 이후에는 false입니다. Account의 자격 projection과 별도로 금융 원본을 사용합니다. 만료 worker는 취소된 세션을 처리하지 않으며 옛 OPEN 후보가 남아도 다른 OPEN 또는 제출된 세션 및 cycle이 있으면 새 PENDING을 EXPIRED로 만들지 않습니다. DB에는 세션 상태 check나 구독당 세션 유일 제약이 없어 마이그레이션이 필요 없습니다.

@@ -135,13 +135,28 @@ public class MembershipServiceImpl implements MembershipService {
                     // 정기 청구와 재시도를 합한 최대 4회를 모두 쓴 뒤에는 새 청구를 만들지 않습니다.
                     || cycle == null
                     || cycle.retryNumber >= 3
-                    || sessions.existsBySubscriptionIdAndStateIn(
-                            s.id, List.of("OPEN", "READY", "MANUAL_REVIEW"))
                     || credential == null
                     || !"ACTIVE".equals(credential.deleteState)
                     || credential.billingKeyCipher == null
                     || credential.retiredBillingKeyCipher != null
                     || live(credential.leaseUntil)) conflict();
+            replaceUnsubmitted(s, now);
+        } else if ("PENDING".equals(s.state)) {
+            var credential = credentials.lock(s.id).orElse(null);
+            if (!s.autoRenew
+                    || attempts.hasUnresolved(s.id)
+                    || cycles.lastNumber(s.id, s.generation) != 0
+                    || credential != null && (!"DELETED".equals(credential.deleteState)
+                            || credential.retiredBillingKeyCipher != null
+                            || live(credential.leaseUntil))) conflict();
+            replaceUnsubmitted(s, now);
+            // 첫 청구 전 새 동의는 현재 요금과 약관으로 갱신하고 세대는 유지합니다.
+            s.planVersion = policy.planVersion();
+            s.priceAmount = policy.amount();
+            s.termsVersion = policy.termsVersion();
+            s.agreedAt = now;
+            s.agreedAccountId = account;
+            s.updatedAt = now;
         } else {
             var credential = credentials.lock(s.id).orElse(null);
             if (!Set.of("NONE", "EXPIRED").contains(s.state)
@@ -240,7 +255,40 @@ public class MembershipServiceImpl implements MembershipService {
 
     @Transactional(readOnly = true)
     public MembershipResponse get(UUID account) {
-        return MembershipResponse.from(subscriptions.findByAccountId(account).orElse(null));
+        var s = subscriptions.findByAccountId(account).orElse(null);
+        boolean required = false;
+        if (s != null && "PENDING".equals(s.state)
+                && cycles.lastNumber(s.id, s.generation) == 0) {
+            var current = sessions.findBySubscriptionIdAndGeneration(s.id, s.generation);
+            required = current.stream().anyMatch(a -> "OPEN".equals(a.state))
+                    && current.stream().allMatch(a ->
+                            "OPEN".equals(a.state) ? unsubmitted(a)
+                                    : !Set.of("READY", "ISSUED", "MANUAL_REVIEW").contains(a.state));
+        }
+        return MembershipResponse.from(s, required);
+    }
+
+    private void replaceUnsubmitted(MembershipSubscription s, Instant now) {
+        // complete 및 claimIssue와 같은 구독 → 세션 순서로 직렬화합니다.
+        var locked = sessions.lockSubscription(s.id);
+        for (var a : locked) {
+            if (Set.of("READY", "MANUAL_REVIEW").contains(a.state)
+                    || "PENDING".equals(s.state) && a.generation == s.generation
+                            && "ISSUED".equals(a.state)
+                    || live(a.leaseUntil)
+                    || "OPEN".equals(a.state)
+                            && (a.generation != s.generation || !unsubmitted(a))) conflict();
+        }
+        for (var a : locked) {
+            if ("OPEN".equals(a.state)) {
+                a.state = "CANCELED";
+                a.updatedAt = now;
+            }
+        }
+    }
+
+    private boolean unsubmitted(MembershipAuthSession a) {
+        return a.completionHash == null && a.authKeyCipher == null && a.attempts == 0;
     }
 
     private MembershipSessionResponse response(MembershipAuthSession s) {
