@@ -77,8 +77,8 @@ public class MembershipWorkStoreImpl implements MembershipWorkStore {
                 expired.state = "EXPIRED";
                 expired.authKeyCipher = null;
                 if (s.generation == expired.generation && "PENDING".equals(s.state)
-                        && !sessions.existsBySubscriptionIdAndStateIn(
-                                s.id, List.of("OPEN", "READY", "ISSUED", "MANUAL_REVIEW"))
+                        && !sessions.existsBySubscriptionIdAndGenerationAndStateIn(
+                                s.id, s.generation, List.of("OPEN", "READY", "ISSUED", "MANUAL_REVIEW"))
                         && cycles.lastNumber(s.id, s.generation) == 0) {
                     s.state = "EXPIRED";
                     s.autoRenew = false;

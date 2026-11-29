@@ -40,6 +40,9 @@ public interface MembershipAuthSessionRepository
 
     boolean existsBySubscriptionIdAndStateIn(UUID id, Collection<String> states);
 
+    boolean existsBySubscriptionIdAndGenerationAndStateIn(
+            UUID id, long generation, Collection<String> states);
+
     @Query(
             "select s.id from MembershipAuthSession s where s.state='OPEN' and s.expiresAt<=:now"
                     + " order by s.expiresAt")

@@ -242,6 +242,17 @@ class MembershipFlowIntegrationTest extends PaymentDatabaseTestSupport {
     }
 
     @Test
+    void issuedHistoryFromOlderGenerationDoesNotPreventPendingExpiry() {
+        var first = open();
+        jdbc.update("update payment.membership_auth_sessions set state='ISSUED', generation=0 where id=?",
+                first.sessionId());
+        open();
+        clock.set(start.plusSeconds(600));
+        assertThat(store.claimIssue()).isNull();
+        assertThat(api.get(account).state()).isEqualTo("EXPIRED");
+    }
+
+    @Test
     void concurrentCreatesLeaveOnlyOneCompletableSession() throws Exception {
         open();
         try (var pool = Executors.newFixedThreadPool(2)) {
