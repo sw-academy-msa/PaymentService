@@ -14,7 +14,7 @@ PurchaseGateway를 통해 SELLER이며 user 주체인 본인만 접근한다. �
 
 202는 PAID나 상품 IN_REVIEW를 의미하지 않는다. PENDING은 결과 불명과 공급자 조회 중 상태를 포함한다. PAID 후 Product의 SUBMITTED를 별도로 확인한다. 승인 금액은 Payment DB 원본만 사용하고 브라우저 금액을 받지 않는다. 동일 completion 키와 본문은 재전송 가능하고 다른 키나 본문은 409다. 소유권은 403, 대상 없음은 404, 상태 충돌은 409, 기능 미준비는 503이다.
 
-귀환 주소는 `https://stockdrop-app.vercel.app/#/seller/advertising/toss/success`와 fail만 허용한다. 클라이언트가 귀환 URL을 지정할 수 없다.
+귀환 주소는 `https://stockdrop-app.vercel.app/#/seller/advertising/toss/success`와 fail, 같은 경로의 `https://stockdrop.cloud`만 허용한다. 기본값은 기존 Vercel 주소이며 `PAYMENT_ADVERTISING_SUCCESS_URL`, `PAYMENT_ADVERTISING_FAIL_URL`로 전환한다. HTTPS, 포트와 쿼리 없음, 루트 경로와 정확한 fragment 검사는 유지한다. 클라이언트가 귀환 URL을 지정할 수 없다.
 
 ## 내부 이벤트 계약
 
@@ -49,3 +49,5 @@ SSM 이름은 `/stockdrop/prod/payment-service/PAYMENT_ADVERTISING_ENABLED`, `/s
 배포는 V5와 전용 토픽 및 ACL, Payment 기능 OFF, Product 소비와 회차, Gateway 최소 허용 경로, 숨김 FE 순이다. 활성화는 양쪽 consumer 및 복구, 기존 Outbox publisher, Payment 신규 접수, Product 신규 접수, FE 순으로 수행한다. 롤백은 FE 및 신규 접수만 먼저 OFF하고 미확정 금융 원본과 취소 및 Outbox가 drain될 때까지 소비와 복구를 유지한다. 운영 배포와 활성화는 이번 작업에서 수행하지 않는다.
 
 로컬 검증은 AdvertisingFlowIntegrationTest의 격리 PostgreSQL과 AdvertisingTossClientTest의 합성 HTTP 서버를 사용한다. 공개 계약은 openapi/payment.openapi.json이다. 실제 테스트 위젯 결제와 브라우저 E2E는 Product 및 FE 연동 후 별도로 확인해야 한다.
+
+귀환 주소 환경 변수의 SSM 이름은 `/stockdrop/prod/payment-service/PAYMENT_ADVERTISING_SUCCESS_URL`, `/stockdrop/prod/payment-service/PAYMENT_ADVERTISING_FAIL_URL`이다. Infra의 `stockdrop-deploy`가 서비스 경로의 값을 env 파일로 만들고 Compose의 `env_file`로 전달하므로 별도 허용 목록 변경은 없다. 도메인 연결 확인 전에는 값을 넣지 않고 기존 기본값을 유지한다.

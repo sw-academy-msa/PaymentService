@@ -13,7 +13,7 @@
 3. 고정 success URL의 authKey와 customerKey를 본인 세션 completion으로 보냅니다. callback query와 요청 원문은 분석 SDK와 access log에 남기지 않습니다.
 4. completion의 202는 접수만 보장합니다. `/me`의 금융 결과와 Account의 sourceVersion 반영을 확인한 뒤 기존 refresh API로 토큰을 즉시 재발급합니다. FE 화면은 후속 작업입니다.
 
-운영 redirect는 프론트 HashRouter 경로인 `https://stockdrop-app.vercel.app/#/membership/billing/success`와 `#/membership/billing/fail`입니다. local 프로필만 `http://localhost:5179/#/membership/billing/success`와 `#/membership/billing/fail`을 허용합니다. 토스가 authKey와 customerKey 쿼리를 해시 앞(`/?authKey=...#/membership/...`)이나 해시 안(`#/membership/...?authKey=...`)에 붙일 수 있으므로 프론트는 기존 주문 결제 귀환처럼 두 위치를 모두 읽고 즉시 주소에서 지웁니다. API 요청으로 임의 redirect를 받지 않습니다.
+운영 redirect는 프론트 HashRouter 경로인 `https://stockdrop-app.vercel.app/#/membership/billing/success`와 `#/membership/billing/fail`입니다. 같은 경로의 `https://stockdrop.cloud`도 허용하지만 기본값은 기존 Vercel 주소를 유지합니다. `MEMBERSHIP_SUCCESS_URL`, `MEMBERSHIP_FAIL_URL`을 함께 바꾸며 두 주소의 호스트가 다르면 기동하지 않습니다. local 프로필만 `http://localhost:5179/#/membership/billing/success`와 `#/membership/billing/fail`을 허용합니다. 토스가 authKey와 customerKey 쿼리를 해시 앞(`/?authKey=...#/membership/...`)이나 해시 안(`#/membership/...?authKey=...`)에 붙일 수 있으므로 프론트는 기존 주문 결제 귀환처럼 두 위치를 모두 읽고 즉시 주소에서 지웁니다. API 요청으로 임의 redirect를 받지 않습니다.
 
 ## 금융 실행과 복구
 
