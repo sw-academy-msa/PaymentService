@@ -19,6 +19,10 @@ public record MembershipResponse(
         long version,
         boolean billingRegistrationRequired) {
     public static MembershipResponse from(MembershipSubscription s) {
+        return from(s, false);
+    }
+
+    public static MembershipResponse from(MembershipSubscription s, boolean registrationRequired) {
         if (s == null)
             return new MembershipResponse(
                     null, "NONE", false, null, null, null, null, 0, "KRW", 0, true);
@@ -33,6 +37,6 @@ public record MembershipResponse(
                 s.priceAmount,
                 s.currency,
                 s.aggregateVersion,
-                "EXPIRED".equals(s.state) || "NONE".equals(s.state));
+                registrationRequired || "EXPIRED".equals(s.state) || "NONE".equals(s.state));
     }
 }

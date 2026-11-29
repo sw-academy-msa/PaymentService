@@ -22,6 +22,12 @@ public interface MembershipAuthSessionRepository
     @Query("select s from MembershipAuthSession s where s.id=:id")
     Optional<MembershipAuthSession> lock(@Param("id") UUID id);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select s from MembershipAuthSession s where s.subscriptionId=:id order by s.id")
+    List<MembershipAuthSession> lockSubscription(@Param("id") UUID id);
+
+    List<MembershipAuthSession> findBySubscriptionIdAndGeneration(UUID id, long generation);
+
     @Query(
             value =
                     """
@@ -33,6 +39,9 @@ public interface MembershipAuthSessionRepository
     List<UUID> findDue(@Param("now") Instant now);
 
     boolean existsBySubscriptionIdAndStateIn(UUID id, Collection<String> states);
+
+    boolean existsBySubscriptionIdAndGenerationAndStateIn(
+            UUID id, long generation, Collection<String> states);
 
     @Query(
             "select s.id from MembershipAuthSession s where s.state='OPEN' and s.expiresAt<=:now"
