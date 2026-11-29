@@ -133,6 +133,183 @@ class MembershipFlowIntegrationTest extends PaymentDatabaseTestSupport {
         return renewal;
     }
 
+    private MembershipSessionResponse open() {
+        return api.create(account, UUID.randomUUID(),
+                new MembershipAuthRequest("monthly-v1", "recurring-v1", true));
+    }
+
+    @Test
+    void failedOrCanceledCardCanImmediatelyRetryWithoutChangingGeneration() {
+        var first = open();
+        var before = subscriptions.findByAccountId(account).orElseThrow();
+        clock.set(start.plusSeconds(1));
+        var second = open();
+        var third = open();
+        assertThat(second.sessionId()).isNotEqualTo(first.sessionId());
+        assertThat(third.sessionId()).isNotEqualTo(second.sessionId());
+        assertThat(sessions.findById(first.sessionId()).orElseThrow().state).isEqualTo("CANCELED");
+        assertThat(sessions.findById(second.sessionId()).orElseThrow().state).isEqualTo("CANCELED");
+        var after = subscriptions.findByAccountId(account).orElseThrow();
+        assertThat(after.generation).isEqualTo(before.generation);
+        assertThat(after.agreedAt).isEqualTo(clock.instant());
+        assertThat(api.get(account).billingRegistrationRequired()).isTrue();
+        assertThatThrownBy(() -> api.complete(account, first.sessionId(), UUID.randomUUID(),
+                new MembershipCompletionRequest("synthetic-auth", first.customerKey())))
+                .isInstanceOf(MembershipException.class)
+                .hasMessage("인증 세션을 확인해 주세요.");
+        assertThat(store.claimIssue()).isNull();
+        assertThat(store.claimCharge()).isNull();
+    }
+
+    @Test
+    void idempotentOpenReplayKeepsSessionAndConsentTime() {
+        UUID key = UUID.randomUUID();
+        var request = new MembershipAuthRequest("monthly-v1", "recurring-v1", true);
+        var first = api.create(account, key, request);
+        clock.set(start.plusSeconds(1));
+        assertThat(api.create(account, key, request)).isEqualTo(first);
+        assertThat(subscriptions.findByAccountId(account).orElseThrow().agreedAt).isEqualTo(start);
+        open();
+        assertThatThrownBy(() -> api.create(account, key, request)).isInstanceOf(MembershipException.class);
+    }
+
+    @Test
+    void submittedOrIssuedSessionCannotBeReplacedAndNoLongerRequiresRegistration() {
+        var first = open();
+        assertThat(api.get(account).billingRegistrationRequired()).isTrue();
+        api.complete(account, first.sessionId(), UUID.randomUUID(),
+                new MembershipCompletionRequest("synthetic-auth", first.customerKey()));
+        assertThat(api.get(account).billingRegistrationRequired()).isFalse();
+        assertThatThrownBy(this::open).isInstanceOf(MembershipException.class);
+        var issue = store.claimIssue();
+        assertThatThrownBy(this::open).isInstanceOf(MembershipException.class);
+        store.complete(issue, new BillingReply(Status.ISSUED, "synthetic-billing", null, null, null));
+        assertThat(api.get(account).billingRegistrationRequired()).isFalse();
+        assertThatThrownBy(this::open).isInstanceOf(MembershipException.class);
+        var charge = store.claimCharge();
+        assertThat(charge).isNotNull();
+        assertThat(store.claimCharge()).isNull();
+    }
+
+    @Test
+    void unsafeOpenSessionsAndCanceledSubscriptionStayBlocked() {
+        var first = open();
+        for (String update : List.of("completion_hash='submitted'", "auth_key_cipher='submitted'",
+                "attempts=1", "lease_until='2030-01-31T03:02:00Z'", "state='MANUAL_REVIEW'")) {
+            jdbc.update("update payment.membership_auth_sessions set " + update + " where id=?", first.sessionId());
+            assertThatThrownBy(this::open).isInstanceOf(MembershipException.class);
+            jdbc.update("update payment.membership_auth_sessions set completion_hash=null, auth_key_cipher=null,"
+                    + " attempts=0, lease_until=null, state='OPEN' where id=?", first.sessionId());
+        }
+        jdbc.update("update payment.membership_subscriptions set auto_renew=false where account_id=?", account);
+        assertThatThrownBy(this::open).isInstanceOf(MembershipException.class);
+    }
+
+    @Test
+    void replacedOrOlderOpenExpiryDoesNotExpireFreshPendingSubscription() {
+        var first = open();
+        clock.set(start.plusSeconds(300));
+        var second = open();
+        clock.set(start.plusSeconds(600));
+        assertThat(store.claimIssue()).isNull();
+        assertThat(api.get(account).state()).isEqualTo("PENDING");
+        assertThat(sessions.findById(second.sessionId()).orElseThrow().state).isEqualTo("OPEN");
+        // 이전 버전에서 남은 OPEN 후보도 새 세션을 만료시키지 않습니다.
+        jdbc.update("update payment.membership_auth_sessions set state='OPEN' where id=?", first.sessionId());
+        assertThat(store.claimIssue()).isNull();
+        assertThat(api.get(account).state()).isEqualTo("PENDING");
+        clock.set(start.plusSeconds(900));
+        assertThat(store.claimIssue()).isNull();
+        assertThat(api.get(account).state()).isEqualTo("EXPIRED");
+    }
+
+    @Test
+    void graceRetryReplacesOnlyUnsubmittedSessionAndKeepsFinancialTerms() {
+        declinedRenewal();
+        var before = subscriptions.findByAccountId(account).orElseThrow();
+        var first = open();
+        var second = open();
+        var after = subscriptions.findByAccountId(account).orElseThrow();
+        assertThat(after.generation).isEqualTo(before.generation);
+        assertThat(after.agreedAt).isEqualTo(before.agreedAt);
+        assertThat(after.priceAmount).isEqualTo(before.priceAmount);
+        assertThat(after.state).isEqualTo("GRACE");
+        assertThat(api.get(account).billingRegistrationRequired()).isFalse();
+        assertThat(sessions.findById(first.sessionId()).orElseThrow().state).isEqualTo("CANCELED");
+        api.complete(account, second.sessionId(), UUID.randomUUID(),
+                new MembershipCompletionRequest("synthetic-auth-2", second.customerKey()));
+        assertThatThrownBy(this::open).isInstanceOf(MembershipException.class);
+    }
+
+    @Test
+    void issuedHistoryFromOlderGenerationDoesNotPreventPendingExpiry() {
+        var first = open();
+        jdbc.update("update payment.membership_auth_sessions set state='ISSUED', generation=0 where id=?",
+                first.sessionId());
+        open();
+        clock.set(start.plusSeconds(600));
+        assertThat(store.claimIssue()).isNull();
+        assertThat(api.get(account).state()).isEqualTo("EXPIRED");
+    }
+
+    @Test
+    void concurrentCreatesLeaveOnlyOneCompletableSession() throws Exception {
+        open();
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var gate = new CountDownLatch(1);
+            Callable<MembershipSessionResponse> create = () -> { gate.await(); return open(); };
+            var a = pool.submit(create);
+            var b = pool.submit(create);
+            gate.countDown();
+            var responses = List.of(a.get(10, TimeUnit.SECONDS), b.get(10, TimeUnit.SECONDS));
+            var usable = responses.stream().filter(r -> "OPEN".equals(
+                    sessions.findById(r.sessionId()).orElseThrow().state)).toList();
+            assertThat(usable).hasSize(1);
+            var current = usable.getFirst();
+            api.complete(account, current.sessionId(), UUID.randomUUID(),
+                    new MembershipCompletionRequest("synthetic-auth", current.customerKey()));
+            assertThat(store.claimIssue()).isNotNull();
+            assertThat(store.claimIssue()).isNull();
+        }
+    }
+
+    @RepeatedTest(5)
+    void concurrentCreateAndCompleteHaveOnlyOneWinner() throws Exception {
+        var first = open();
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var gate = new CountDownLatch(1);
+            var create = pool.submit(() -> {
+                gate.await();
+                try { open(); return true; } catch (MembershipException e) { return false; }
+            });
+            var complete = pool.submit(() -> {
+                gate.await();
+                try {
+                    api.complete(account, first.sessionId(), UUID.randomUUID(),
+                            new MembershipCompletionRequest("synthetic-auth", first.customerKey()));
+                    return true;
+                } catch (MembershipException e) { return false; }
+            });
+            gate.countDown();
+            boolean created = create.get(10, TimeUnit.SECONDS);
+            boolean completed = complete.get(10, TimeUnit.SECONDS);
+            assertThat(created).isNotEqualTo(completed);
+            if (completed) {
+                var issue = store.claimIssue();
+                assertThat(issue).isNotNull();
+                assertThat(store.claimIssue()).isNull();
+                store.complete(issue, new BillingReply(Status.ISSUED, "synthetic-billing", null, null, null));
+                assertThat(store.claimCharge()).isNotNull();
+                assertThat(store.claimCharge()).isNull();
+                assertThat(jdbc.queryForObject("select count(*) from payment.membership_billing_cycles", Long.class))
+                        .isEqualTo(1);
+            } else {
+                assertThat(store.claimIssue()).isNull();
+                assertThat(store.claimCharge()).isNull();
+            }
+        }
+    }
+
     @Test
     void monthEndRetryRetainsAnchorAndOriginalPrice() {
         approve(registered(), start);
