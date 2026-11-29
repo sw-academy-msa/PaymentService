@@ -53,8 +53,8 @@ payment:
     enabled: ${PAYMENT_ADVERTISING_ENABLED:false}
     consumer-enabled: ${PAYMENT_ADVERTISING_CONSUMER_ENABLED:false}
     processing-enabled: ${PAYMENT_ADVERTISING_PROCESSING_ENABLED:false}
-    success-url: https://stockdrop-app.vercel.app/#/seller/advertising/toss/success
-    fail-url: https://stockdrop-app.vercel.app/#/seller/advertising/toss/fail
+    success-url: ${PAYMENT_ADVERTISING_SUCCESS_URL:https://stockdrop-app.vercel.app/#/seller/advertising/toss/success}
+    fail-url: ${PAYMENT_ADVERTISING_FAIL_URL:https://stockdrop-app.vercel.app/#/seller/advertising/toss/fail}
   ga:
     base-url: https://www.google-analytics.com
     allow-insecure-local: false
