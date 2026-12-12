@@ -92,8 +92,8 @@ membership:
   renewal-enabled: ${MEMBERSHIP_RENEWAL_ENABLED:false}
   recovery-enabled: ${MEMBERSHIP_RECOVERY_ENABLED:false}
   consumer-enabled: ${MEMBERSHIP_CONSUMER_ENABLED:false}
-  amount: ${MEMBERSHIP_AMOUNT:4900}
-  plan-version: ${MEMBERSHIP_PLAN_VERSION:monthly-v1}
+  amount: ${MEMBERSHIP_AMOUNT:2900}
+  plan-version: ${MEMBERSHIP_PLAN_VERSION:monthly-v2}
   terms-version: ${MEMBERSHIP_TERMS_VERSION:recurring-v1}
   provider-key-version: ${MEMBERSHIP_PROVIDER_KEY_VERSION:v1}
   success-url: ${MEMBERSHIP_SUCCESS_URL:https://stockdrop-app.vercel.app/#/membership/billing/success}

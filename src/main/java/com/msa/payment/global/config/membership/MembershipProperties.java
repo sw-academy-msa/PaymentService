@@ -12,8 +12,8 @@ public record MembershipProperties(
         @DefaultValue("false") boolean renewalEnabled,
         @DefaultValue("false") boolean recoveryEnabled,
         @DefaultValue("false") boolean consumerEnabled,
-        @DefaultValue("4900") long amount,
-        @DefaultValue("monthly-v1") String planVersion,
+        @DefaultValue("2900") long amount,
+        @DefaultValue("monthly-v2") String planVersion,
         @DefaultValue("recurring-v1") String termsVersion,
         @DefaultValue("https://stockdrop-app.vercel.app/#/membership/billing/success")
                 URI successUrl,

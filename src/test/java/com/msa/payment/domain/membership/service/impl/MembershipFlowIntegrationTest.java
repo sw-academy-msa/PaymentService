@@ -71,7 +71,7 @@ class MembershipFlowIntegrationTest extends PaymentDatabaseTestSupport {
                 api.create(
                         account,
                         UUID.randomUUID(),
-                        new MembershipAuthRequest("monthly-v1", "recurring-v1", true));
+                        new MembershipAuthRequest("monthly-v2", "recurring-v1", true));
         UUID key = UUID.randomUUID();
         var completion = new MembershipCompletionRequest("synthetic-auth", session.customerKey());
         api.complete(account, session.sessionId(), key, completion);
@@ -135,7 +135,7 @@ class MembershipFlowIntegrationTest extends PaymentDatabaseTestSupport {
 
     private MembershipSessionResponse open() {
         return api.create(account, UUID.randomUUID(),
-                new MembershipAuthRequest("monthly-v1", "recurring-v1", true));
+                new MembershipAuthRequest("monthly-v2", "recurring-v1", true));
     }
 
     @Test
@@ -164,7 +164,7 @@ class MembershipFlowIntegrationTest extends PaymentDatabaseTestSupport {
     @Test
     void idempotentOpenReplayKeepsSessionAndConsentTime() {
         UUID key = UUID.randomUUID();
-        var request = new MembershipAuthRequest("monthly-v1", "recurring-v1", true);
+        var request = new MembershipAuthRequest("monthly-v2", "recurring-v1", true);
         var first = api.create(account, key, request);
         clock.set(start.plusSeconds(1));
         assertThat(api.create(account, key, request)).isEqualTo(first);
@@ -221,6 +221,25 @@ class MembershipFlowIntegrationTest extends PaymentDatabaseTestSupport {
         clock.set(start.plusSeconds(900));
         assertThat(store.claimIssue()).isNull();
         assertThat(api.get(account).state()).isEqualTo("EXPIRED");
+    }
+
+    @Test
+    void existingSubscriberPaysLoweredPriceFromNextRenewal() {
+        approve(registered(), start);
+        // 인하 전 가격으로 가입한 기존 구독자를 만듭니다.
+        jdbc.update(
+                "update payment.membership_subscriptions set price_amount=4900,"
+                        + " plan_version='monthly-v1' where account_id=?",
+                account);
+        var before = api.get(account);
+        assertThat(before.amount()).isEqualTo(4900);
+        clock.set(before.periodEnd());
+        store.advance();
+        var renewal = store.claimCharge();
+        assertThat(renewal.charge().amount()).isEqualTo(2900);
+        var after = subscriptions.findByAccountId(account).orElseThrow();
+        assertThat(after.priceAmount).isEqualTo(2900);
+        assertThat(after.planVersion).isEqualTo("monthly-v2");
     }
 
     @Test
@@ -326,7 +345,7 @@ class MembershipFlowIntegrationTest extends PaymentDatabaseTestSupport {
         store.advance();
         var retry = store.claimCharge();
         assertThat(retry.workId()).isNotEqualTo(renewal.workId());
-        assertThat(retry.charge().amount()).isEqualTo(4900);
+        assertThat(retry.charge().amount()).isEqualTo(2900);
         approve(retry, clock.instant());
         assertThat(api.get(account).periodEnd()).isEqualTo(Instant.parse("2030-03-31T03:00:00Z"));
     }
@@ -395,7 +414,7 @@ class MembershipFlowIntegrationTest extends PaymentDatabaseTestSupport {
         store.advance();
         var renewal = store.claimCharge();
         assertThat(renewal.billingKey()).isEqualTo("synthetic-billing");
-        assertThat(renewal.charge().amount()).isEqualTo(4900);
+        assertThat(renewal.charge().amount()).isEqualTo(2900);
     }
 
     @Test
@@ -428,7 +447,7 @@ class MembershipFlowIntegrationTest extends PaymentDatabaseTestSupport {
                 api.create(
                         account,
                         UUID.randomUUID(),
-                        new MembershipAuthRequest("monthly-v1", "recurring-v1", true));
+                        new MembershipAuthRequest("monthly-v2", "recurring-v1", true));
         api.complete(
                 account,
                 session.sessionId(),
@@ -463,7 +482,7 @@ class MembershipFlowIntegrationTest extends PaymentDatabaseTestSupport {
     void graceCardReplacementIsBlockedWhileRetryIsInFlightAndPausesOldKeyRetry() {
         var declined = declinedRenewal();
         var due = clock.instant();
-        var request = new MembershipAuthRequest("monthly-v1", "recurring-v1", true);
+        var request = new MembershipAuthRequest("monthly-v2", "recurring-v1", true);
         var session = api.create(account, UUID.randomUUID(), request);
         // 카드 교체 세션 중에는 이전 키로 다음 재시도를 만들지 않습니다.
         clock.set(due.plus(Duration.ofDays(1)));
@@ -507,7 +526,7 @@ class MembershipFlowIntegrationTest extends PaymentDatabaseTestSupport {
                                         account,
                                         UUID.randomUUID(),
                                         new MembershipAuthRequest(
-                                                "monthly-v1", "recurring-v1", true)))
+                                                "monthly-v2", "recurring-v1", true)))
                 .isInstanceOf(MembershipException.class);
     }
 
@@ -554,7 +573,7 @@ class MembershipFlowIntegrationTest extends PaymentDatabaseTestSupport {
                                         account,
                                         UUID.randomUUID(),
                                         new MembershipAuthRequest(
-                                                "monthly-v1", "recurring-v1", true)))
+                                                "monthly-v2", "recurring-v1", true)))
                 .isInstanceOf(MembershipException.class);
         assertThat(store.claimDelete()).isNull();
     }
@@ -562,7 +581,7 @@ class MembershipFlowIntegrationTest extends PaymentDatabaseTestSupport {
     @Test
     void sessionOwnerPayloadAndExpiryAreBoundToCompletion() {
         UUID key = UUID.randomUUID();
-        var request = new MembershipAuthRequest("monthly-v1", "recurring-v1", true);
+        var request = new MembershipAuthRequest("monthly-v2", "recurring-v1", true);
         var session = api.create(account, key, request);
         assertThat(api.create(account, key, request).customerKey())
                 .isEqualTo(session.customerKey());
@@ -671,7 +690,7 @@ class MembershipFlowIntegrationTest extends PaymentDatabaseTestSupport {
                 .andExpect(
                         org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath(
                                         "$.data.amount")
-                                .value(4900))
+                                .value(2900))
                 .andExpect(
                         org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath(
                                         "$.data.secretKey")
@@ -695,7 +714,7 @@ class MembershipFlowIntegrationTest extends PaymentDatabaseTestSupport {
                                         account,
                                         UUID.randomUUID(),
                                         new MembershipAuthRequest(
-                                                "monthly-v1", "recurring-v1", true)))
+                                                "monthly-v2", "recurring-v1", true)))
                 .isInstanceOf(MembershipException.class);
         assertThat(store.claimDelete()).isNotNull();
     }
@@ -710,7 +729,7 @@ class MembershipFlowIntegrationTest extends PaymentDatabaseTestSupport {
                         api.create(
                                 account,
                                 UUID.randomUUID(),
-                                new MembershipAuthRequest("monthly-v1", "recurring-v1", true)))
+                                new MembershipAuthRequest("monthly-v2", "recurring-v1", true)))
                 .isNotNull();
     }
 }

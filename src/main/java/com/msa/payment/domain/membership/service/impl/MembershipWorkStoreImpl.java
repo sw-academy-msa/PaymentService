@@ -492,6 +492,11 @@ public class MembershipWorkStoreImpl implements MembershipWorkStore {
     }
 
     private void createCycle(MembershipSubscription s, long number, Instant scheduled) {
+        // 이용료 인하는 기존 구독자의 다음 갱신 주기부터 적용합니다. 인상은 새 동의가 필요해 반영하지 않습니다.
+        if (number > 1 && policy.amount() < s.priceAmount) {
+            s.priceAmount = policy.amount();
+            s.planVersion = policy.planVersion();
+        }
         var c =
                 MembershipBillingCycle.builder()
                         .id(UUID.randomUUID())
